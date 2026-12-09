@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="theme-color" content="#080b16">
+<title>Midnight Escape</title>
+<style>
+*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#070a12;color:#f4f6ff;font-family:system-ui,Arial;touch-action:none}
+#wrap{height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:8px}
+header{width:min(100%,900px);display:flex;justify-content:space-between;align-items:center;gap:8px;padding:5px 4px 9px}
+h1{font-size:clamp(16px,4vw,24px);margin:0;letter-spacing:2px;color:#a6e8ff}
+#status{font-size:12px;color:#d6d9e7;text-align:right}
+canvas{display:block;width:min(100%,900px);max-height:72vh;aspect-ratio:16/10;border:1px solid #29324d;border-radius:12px;background:#10192a;box-shadow:0 0 35px #162747}
+#help{font-size:12px;color:#aeb8d2;text-align:center;padding:8px}
+#controls{width:min(100%,900px);display:flex;justify-content:space-between;align-items:center;padding:4px 12px;gap:20px}
+.pad{display:grid;grid-template-columns:46px 46px 46px;grid-template-rows:42px 42px;gap:4px}
+button{border:1px solid #4a628a;border-radius:12px;background:#182744;color:white;font-weight:700;font-size:18px;min-width:42px;min-height:40px;touch-action:none}
+button:active{background:#36588d}#up{grid-column:2}#left{grid-column:1;grid-row:2}#down{grid-column:2;grid-row:2}#right{grid-column:3;grid-row:2}
+#action{padding:12px 16px;background:#234c4d;border-color:#4bb7a9;font-size:13px}
+#overlay{position:fixed;inset:0;background:#030610dd;display:flex;align-items:center;justify-content:center;padding:20px}
+.panel{max-width:360px;text-align:center;background:#111a2c;border:1px solid #435274;border-radius:18px;padding:24px;box-shadow:0 10px 45px #000}
+.panel h2{color:#a6e8ff;margin-top:0}.panel p{line-height:1.5;color:#d1d8e9;font-size:14px}.panel button{padding:12px 22px;font-size:15px;background:#235a5a}
+.hidden{display:none!important}
+@media(min-width:700px){#controls{padding-top:8px}.pad{opacity:.85}}
+</style>
+</head>
+<body>
+<div id="wrap">
+<header><h1>MIDNIGHT ESCAPE</h1><div id="status">Keys: 0/3 · Find the gate!</div></header>
+<canvas id="game" width="800" height="500" aria-label="Midnight Escape game"></canvas>
+<div id="help">Find 3 glowing keys, avoid the shadow, then reach the green gate.</div>
+<div id="controls">
+  <div class="pad" aria-label="Movement controls">
+    <button id="up" aria-label="Move up">▲</button><button id="left" aria-label="Move left">◀</button><button id="down" aria-label="Move down">▼</button><button id="right" aria-label="Move right">▶</button>
+  </div>
+  <button id="action">RUN / HIDE</button>
+</div>
+</div>
+<div id="overlay"><div class="panel"><h2 id="ovtitle">MIDNIGHT ESCAPE</h2><p id="ovtext">A shadow is roaming the forest. Find all 3 keys and reach the green gate. Keep moving, and watch your surroundings!</p><button id="start">START GAME</button></div></div>
+<script>
+(() => {
+const canvas=document.getElementById('game'),ctx=canvas.getContext('2d');
+const status=document.getElementById('status'),overlay=document.getElementById('overlay');
+const ovtitle=document.getElementById('ovtitle'),ovtext=document.getElementById('ovtext'),startBtn=document.getElementById('start');
+const W=800,H=500;
+const keys=[{x:120,y:105,got:false},{x:660,y:130,got:false},{x:400,y:390,got:false}];
+const gate={x:740,y:430,r:24};
+let player,monster,playing=false,won=false,frame=0,hide=0,keysDown={},lastTime=0;
+const trees=[];
+let seed=24;function rand(){seed=(seed*1664525+1013904223)>>>0;return seed/4294967296}
+for(let i=0;i<65;i++){trees.push({x:rand()*W,y:rand()*H,r:10+rand()*13})}
+function reset(){player={x:65,y:250,r:12,speed:2.8};monster={x:620,y:250,r:16,speed:1.05};keys.forEach(k=>k.got=false);frame=0;hide=0;won=false;updateStatus()}
+function updateStatus(){status.textContent=`Keys: ${keys.filter(k=>k.got).length}/3 · ${hide>0?'Hiding briefly!':'Find the gate!'}`}
+function showOverlay(title,msg,button){playing=false;ovtitle.textContent=title;ovtext.textContent=msg;startBtn.textContent=button;overlay.classList.remove('hidden')}
+function start(){reset();playing=true;overlay.classList.add('hidden');lastTime=performance.now();requestAnimationFrame(loop)}
+function move(dx,dy){if(!playing)return;player.x=Math.max(18,Math.min(W-18,player.x+dx*player.speed*2));player.y=Math.max(18,Math.min(H-18,player.y+dy*player.speed*2))}
+function draw(){
+ ctx.clearRect(0,0,W,H);ctx.fillStyle='#101a2a';ctx.fillRect(0,0,W,H);
+ // misty forest floor
+ for(let i=0;i<16;i++){ctx.fillStyle=`rgba(80,110,140,${0.025+(i%3)*.008})`;ctx.beginPath();ctx.ellipse((i*157+frame*.12)%W,(i*91)%H,90,24,0,0,Math.PI*2);ctx.fill()}
+ // trees
+ trees.forEach(t=>{ctx.fillStyle='#0a111c';ctx.beginPath();ctx.arc(t.x,t.y,t.r+5,0,Math.PI*2);ctx.fill();ctx.fillStyle='#172c2b';ctx.beginPath();ctx.arc(t.x,t.y,t.r,0,Math.PI*2);ctx.fill();ctx.fillStyle='#29413b';ctx.beginPath();ctx.arc(t.x-3,t.y-4,t.r*.45,0,Math.PI*2);ctx.fill()});
+ // gate
+ ctx.fillStyle='#123a39';ctx.fillRect(gate.x-20,gate.y-25,40,50);ctx.strokeStyle='#70ffd5';ctx.lineWidth=3;ctx.strokeRect(gate.x-20,gate.y-25,40,50);ctx.fillStyle='#70ffd5';ctx.font='12px system-ui';ctx.fillText('EXIT',gate.x-14,gate.y+4);
+ // keys
+ keys.forEach(k=>{if(k.got)return;ctx.save();ctx.shadowBlur=18;ctx.shadowColor='#ffe777';ctx.fillStyle='#ffe777';ctx.beginPath();ctx.arc(k.x,k.y,8+Math.sin(frame/8)*2,0,Math.PI*2);ctx.fill();ctx.fillRect(k.x+4,k.y-2,13,4);ctx.fillRect(k.x+13,k.y+1,3,5);ctx.restore()});
+ // monster
+ ctx.save();ctx.shadowBlur=20;ctx.shadowColor='#ed3f6b';ctx.fillStyle='#321525';ctx.beginPath();ctx.arc(monster.x,monster.y,monster.r+5,0,Math.PI*2);ctx.fill();ctx.fillStyle='#a9284e';ctx.beginPath();ctx.arc(monster.x,monster.y,monster.r,0,Math.PI*2);ctx.fill();ctx.fillStyle='#fff0f4';ctx.fillRect(monster.x-7,monster.y-4,4,4);ctx.fillRect(monster.x+4,monster.y-4,4,4);ctx.restore();
+ // player
+ ctx.save();ctx.shadowBlur=14;ctx.shadowColor='#7be8ff';ctx.fillStyle='#8deaff';ctx.beginPath();ctx.arc(player.x,player.y,player.r,0,Math.PI*2);ctx.fill();ctx.fillStyle='#102235';ctx.beginPath();ctx.arc(player.x+3,player.y-3,3,0,Math.PI*2);ctx.fill();ctx.restore();
+ // flashlight/dark vignette
+ ctx.save();ctx.fillStyle='rgba(1,3,10,.82)';ctx.fillRect(0,0,W,H);const g=ctx.createRadialGradient(player.x,player.y,35,player.x,player.y,155);g.addColorStop(0,'rgba(0,0,0,0)');g.addColorStop(1,'rgba(0,0,0,.96)');ctx.globalCompositeOperation='destination-out';ctx.fillStyle=g;ctx.beginPath();ctx.arc(player.x,player.y,160,0,Math.PI*2);ctx.fill();ctx.globalCompositeOperation='source-over';ctx.restore();
+ // HUD compass-like message
+ ctx.fillStyle='#d7e6ff';ctx.font='14px system-ui';ctx.fillText(`Keys ${keys.filter(k=>k.got).length}/3`,16,24);
+}
+function loop(now){if(!playing)return;const dt=Math.min(32,now-lastTime);lastTime=now;frame++;
+ let dx=0,dy=0;if(keysDown.ArrowUp||keysDown.w)dy--;if(keysDown.ArrowDown||keysDown.s)dy++;if(keysDown.ArrowLeft||keysDown.a)dx--;if(keysDown.ArrowRight||keysDown.d)dx++;
+ if(dx||dy){const l=Math.hypot(dx,dy);player.x+=dx/l*player.speed*dt/16;player.y+=dy/l*player.speed*dt/16}
+ player.x=Math.max(15,Math.min(W-15,player.x));player.y=Math.max(15,Math.min(H-15,player.y));
+ if(hide>0)hide--;
+ const collected=keys.filter(k=>k.got).length;
+ const mx=player.x-monster.x,my=player.y-monster.y,dist=Math.hypot(mx,my);
+ if(hide===0&&dist>2){const speed=monster.speed+(collected*.12);monster.x+=mx/dist*speed*dt/16;monster.y+=my/dist*speed*dt/16}
+ keys.forEach(k=>{if(!k.got&&Math.hypot(player.x-k.x,player.y-k.y)<25){k.got=true;updateStatus()}});
+ if(Math.hypot(player.x-monster.x,player.y-monster.y)<player.r+monster.r-2&&hide===0){draw();showOverlay('CAUGHT IN THE DARK','The shadow found you. Try another route, collect the keys, and keep moving.','TRY AGAIN');return}
+ if(keys.every(k=>k.got)&&Math.hypot(player.x-gate.x,player.y-gate.y)<35){draw();showOverlay('YOU ESCAPED!','You found every key and escaped Midnight Forest. Great job!','PLAY AGAIN');return}
+ updateStatus();draw();requestAnimationFrame(loop)}
+const bindings={up:[0,-1],down:[0,1],left:[-1,0],right:[1,0]};
+Object.entries(bindings).forEach(([id,v])=>{const b=document.getElementById(id);const down=e=>{e.preventDefault();keysDown['touch'+id]=true;keysDown[v[1]<0?'ArrowUp':v[1]>0?'ArrowDown':v[0]<0?'ArrowLeft':'ArrowRight']=true};const up=e=>{e.preventDefault();keysDown['touch'+id]=false;keysDown[v[1]<0?'ArrowUp':v[1]>0?'ArrowDown':v[0]<0?'ArrowLeft':'ArrowRight']=false};b.addEventListener('pointerdown',down);b.addEventListener('pointerup',up);b.addEventListener('pointerleave',up);b.addEventListener('pointercancel',up)});
+document.getElementById('action').addEventListener('pointerdown',e=>{e.preventDefault();if(playing){hide=75;updateStatus()}});
+window.addEventListener('keydown',e=>{keysDown[e.key]=true;if(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight',' '].includes(e.key))e.preventDefault()});
+window.addEventListener('keyup',e=>keysDown[e.key]=false);
+startBtn.addEventListener('click',start);
+reset();draw();
+})();
+</script>
+</body>
+</html>
